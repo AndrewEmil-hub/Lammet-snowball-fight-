@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>لمة الشلة — خرايط إضافية (تجربة)</title>
+    <style>
+      :root{--bg:#120c2b;--text:#f7f4ff;--muted:#b3abd8;--gold:#ffc83d;--gold-2:#ff9f1c;--border:rgba(255,255,255,.13);
+        font-family:'Cairo Variable','Cairo',system-ui,sans-serif;color:var(--text);background:var(--bg)}
+      html,body{margin:0;height:100%;overscroll-behavior:none}
+      body{background:radial-gradient(120% 60% at 50% -10%,#3b2491 0%,transparent 60%),radial-gradient(80% 50% at 50% 110%,#2a1468 0%,transparent 60%),var(--bg);user-select:none}
+      main{max-width:460px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 20px) 16px 24px}
+      h1{font-size:26px;font-weight:900;margin:0 0 4px}
+      .muted{color:var(--muted);font-size:14px;margin:0 0 16px}
+      .card{display:flex;gap:14px;align-items:center;background:rgba(255,255,255,.06);border:1px solid var(--border);border-radius:20px;padding:14px}
+      .thumb{width:76px;height:76px;flex:none;border-radius:16px;display:grid;place-items:center;font-size:42px;
+        background:linear-gradient(180deg,#4b9ff0,#a5d8ff 60%,#f4fbff)}
+      .info{flex:1;min-width:0}
+      .info b{font-size:19px;font-weight:900}
+      .info small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+      .bar{height:8px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:8px;display:none}
+      .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--gold),var(--gold-2));transition:width .12s}
+      .row{display:flex;gap:8px;margin-top:12px}
+      button{font:inherit;font-weight:800;border:none;cursor:pointer;color:inherit}
+      .btn{flex:1;min-height:52px;border-radius:14px;background:rgba(255,255,255,.11);border:1px solid var(--border);font-size:17px}
+      .btn-primary{background:linear-gradient(180deg,var(--gold),var(--gold-2));color:#2a1600;border:none;box-shadow:0 6px 0 #b86a00,0 10px 24px rgba(255,170,30,.35)}
+      .btn-primary:active{transform:translateY(4px);box-shadow:0 2px 0 #b86a00}
+      .btn:disabled{opacity:.4}
+      .err{color:#fca5a5;font-size:14px;margin-top:8px;min-height:1em}
+      #stage{position:fixed;inset:0;display:none;background:#120c2b}
+      #stage.on{display:block}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>🗺️ خرايط إضافية</h1>
+      <p class="muted">الخريطة بتتحمّل مرة واحدة وبتتخزن على موبايلك، وبعد كده تشتغل من غير نت.</p>
+      <div class="card">
+        <div class="thumb">☃️</div>
+        <div class="info">
+          <b>حرب التلج</b>
+          <small id="status">...</small>
+          <div class="bar" id="bar"><i></i></div>
+        </div>
+      </div>
+      <div class="row" id="actions"></div>
+      <div class="err" id="err"></div>
+    </main>
+    <div id="stage"></div>
+
+    <script type="module">
+      import { createPackLoader } from './map-pack-loader.js';
+
+      // في لمة الشلة ده هيبقى رابط السيرفر/الـ CDN
+      const packs = createPackLoader({ baseUrl: new URL('../packs', location.href).href });
+      const ID = 'snowball';
+      const $ = (s) => document.querySelector(s);
+      const kb = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' ميجا' : Math.round(n / 1024) + ' كيلو');
+      let game = null;
+
+      async function refresh() {
+        $('#err').textContent = '';
+        const rec = await packs.installed(ID);
+        const up = await packs.checkUpdate(ID);
+        const A = $('#actions');
+        A.innerHTML = '';
+        const btn = (txt, cls, fn) => {
+          const b = document.createElement('button');
+          b.className = 'btn ' + cls;
+          b.textContent = txt;
+          b.onclick = fn;
+          A.append(b);
+          return b;
+        };
+        if (!rec) {
+          $('#status').textContent = up.offline ? 'محتاج نت عشان تحمّلها' : `مش متحملة — ${kb(up.size || 0)}`;
+          const b = btn('⬇️ تحميل', 'btn-primary', install);
+          b.disabled = !!up.offline;
+        } else {
+          $('#status').textContent = `متحملة ✓ نسخة ${rec.manifest.version}` + (up.hasUpdate ? ` — فيه تحديث ${up.latest}` : up.offline ? ' (من غير نت)' : '');
+          btn('▶️ العب', 'btn-primary', play);
+          if (up.hasUpdate) btn('🔄 تحديث', '', install);
+          btn('🗑️ مسح', '', async () => {
+            await packs.uninstall(ID);
+            refresh();
+          });
+        }
+      }
+
+      async function install() {
+        const bar = $('#bar');
+        bar.style.display = 'block';
+        $('#actions').querySelectorAll('button').forEach((b) => (b.disabled = true));
+        try {
+          await packs.install(ID, {
+            onProgress: (p, { loaded, total }) => {
+              bar.firstElementChild.style.width = (p * 100).toFixed(1) + '%';
+              $('#status').textContent = `بيتحمّل... ${kb(loaded)} من ${kb(total)}`;
+            },
+          });
+        } catch (e) {
+          $('#err').textContent = 'التحميل وقف: ' + e.message;
+        }
+        bar.style.display = 'none';
+        refresh();
+      }
+
+      async function play() {
+        try {
+          const mod = await packs.load(ID);
+          $('#stage').classList.add('on');
+          game = mod.mount($('#stage'), {
+            onExit: () => {
+              game?.destroy();
+              game = null;
+              $('#stage').classList.remove('on');
+            },
+            onResult: (r) => console.log('[lammet] نتيجة الماتش', r),
+          });
+        } catch (e) {
+          $('#err').textContent = 'مش قادر أشغّلها: ' + e.message;
+        }
+      }
+
+      refresh();
+    </script>
+  </body>
+</html>
